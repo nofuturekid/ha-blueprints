@@ -2,230 +2,275 @@ blueprint:
   name: Fairylights Schedule
   description: |
     # Fairylights Schedule
-    **Version: 2026.8.1**
+    **Version: 2026.11.0**
 
-    Controls fairylights through the Christmas season, from 1st Advent to
-    January 6th.
+    Runs fairylights through the Christmas season: from the Monday after
+    Totensonntag (1st Advent minus 6 days, always between November 21 and 27)
+    through January 6.
 
     <details><summary><b>Details</b></summary>
 
-    Morning and sunset lights are optional.
+    Three groups of lights:
 
-    The evening off-time is split into early and late days, so weekends can run
-    longer. A vacation sensor can force late days throughout.
+    - **Morning lights** turn on at the morning time on the chosen days, but
+      only while the sun is still down (the morning time is before today's
+      sunrise).
+    - **Evening lights** turn on at sunset and off at the evening off time.
+    - **Night lights** turn on at sunset and stay on until sunrise.
+
+    Sunrise turns off all three groups.
+
+    **Off times belong to the evening the lights were on.** The days of the
+    early and late off time name that evening, not the calendar day the off
+    time falls on. An off time before 12:00 counts as after midnight and
+    belongs to the previous evening: a late off time of 00:30 with Friday
+    selected turns the lights off on Saturday at 00:30. Evenings in neither
+    list keep the evening lights on until sunrise.
+
+    The optional vacation entity (input boolean or binary sensor) makes every
+    evening use the late off time while it is on.
+
+    The season is checked for the day the lights belong to: the off times and
+    sunrise still run after the last evening (January 6), so the lights do not
+    stay on past the season.
 
     </details>
   domain: automation
   author: NoFutureKid
   source_url: https://github.com/nofuturekid/ha-blueprints/blob/main/blueprints/automation/fairylights.yaml
+  homeassistant:
+    min_version: "2024.10.0"
   input:
-    required_inputs:
-      name: Required parameters
-      icon: mdi:alert-box
-      description: These inputs are required for the automation to function.
+    lights:
+      name: Lights
+      icon: mdi:string-lights
       collapsed: false
       input:
-        fairylights_morning:
-          name: Morning Fairylights
-          description: Lights turned on in the morning (optional)
+        morning_lights:
+          name: Morning lights
+          description: Turned on at the morning time, off at sunrise.
+          selector:
+            target:
+              entity:
+                domain: light
+        evening_lights:
+          name: Evening lights
+          description: Turned on at sunset, off at the early or late off time.
+          selector:
+            target:
+              entity:
+                domain: light
+        night_lights:
+          name: Night lights
+          description: Turned on at sunset, off at sunrise (for example the tree).
           selector:
             target:
               entity:
                 domain: light
 
-        fairylights_sunset:
-          name: Sunset Fairylights
-          description: Lights turned on at sunset
-          selector:
-            target:
-              entity:
-                domain: light
-
-    optional_parameters:
-      name: Optional parameters
-      icon: mdi:star-box-multiple
-      description: Optional parameters with defaults or additional behavior.
+    morning:
+      name: Morning
+      icon: mdi:weather-sunset-up
       collapsed: true
       input:
         enable_morning:
           name: Enable morning lights
-          description: Turn on morning lights
+          description: Turn the morning lights on at the morning time.
           default: true
           selector:
             boolean:
-
-        enable_sunset:
-          name: Enable sunset lights
-          description: Turn on sunset lights at sunset
-          default: true
-          selector:
-            boolean:
-
         morning_time:
           name: Morning time
-          description: Time for morning lights to turn on
+          description: Skipped on days when it is after sunrise.
           default: "05:00:00"
           selector:
             time:
-
         morning_days:
           name: Morning days
-          description: Pick weekdays for morning lights
-          default: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+          default: [mon, tue, wed, thu, fri]
           selector:
-            select:
+            select: &weekdays
               multiple: true
               options:
-                - "Monday"
-                - "Tuesday"
-                - "Wednesday"
-                - "Thursday"
-                - "Friday"
-                - "Saturday"
-                - "Sunday"
+                - label: Monday
+                  value: mon
+                - label: Tuesday
+                  value: tue
+                - label: Wednesday
+                  value: wed
+                - label: Thursday
+                  value: thu
+                - label: Friday
+                  value: fri
+                - label: Saturday
+                  value: sat
+                - label: Sunday
+                  value: sun
 
+    evening:
+      name: Evening
+      icon: mdi:weather-night
+      collapsed: true
+      input:
+        enable_sunset:
+          name: Enable sunset lights
+          description: Turn the evening and night lights on at sunset.
+          default: true
+          selector:
+            boolean:
         early_off_time:
           name: Early off time
-          description: Used on early_off_days
+          description: >-
+            Evening lights off on the early off evenings. Before 12:00 counts
+            as after midnight (previous evening).
           default: "21:30:00"
           selector:
             time:
-
         early_off_days:
-          name: Early off days
-          description: Pick weekdays where fairylights should turn off at early_off_time
-          default: ["Monday", "Tuesday", "Wednesday", "Thursday", "Sunday"]
+          name: Early off evenings
+          description: The evenings the lights were on, not the day the off time falls on.
+          default: [sun, mon, tue, wed, thu]
           selector:
-            select:
-              multiple: true
-              options:
-                - "Monday"
-                - "Tuesday"
-                - "Wednesday"
-                - "Thursday"
-                - "Friday"
-                - "Saturday"
-                - "Sunday"
-
+            select: *weekdays
         late_off_time:
           name: Late off time
-          description: Used on late_off_days
+          description: >-
+            Evening lights off on the late off evenings. Before 12:00 counts as
+            after midnight: 00:30 for Friday turns off on Saturday at 00:30.
           default: "00:30:00"
           selector:
             time:
-
         late_off_days:
-          name: Late off days
-          description: Pick weekdays where fairylights should turn off at late_off_time
-          default: ["Friday", "Saturday"]
+          name: Late off evenings
+          description: The evenings the lights were on, not the day the off time falls on.
+          default: [fri, sat]
           selector:
-            select:
-              multiple: true
-              options:
-                - "Monday"
-                - "Tuesday"
-                - "Wednesday"
-                - "Thursday"
-                - "Friday"
-                - "Saturday"
-                - "Sunday"
-
+            select: *weekdays
         vacation_sensor:
-          name: Vacation Sensor
-          description: Optional binary_sensor to force late_off_days (holidays)
-          default: {}
+          name: Vacation entity (optional)
+          description: While on, every evening uses the late off time.
+          default: ""
           selector:
             entity:
-              domain: binary_sensor
-
-variables:
-  morning_days_list: !input morning_days
-  early_off_days_list: !input early_off_days
-  late_off_days_list: !input late_off_days
+              filter:
+                - domain:
+                    - input_boolean
+                    - binary_sensor
 
 mode: single
 
+variables:
+  early_off_time: !input early_off_time
+  late_off_time: !input late_off_time
+  early_off_days: !input early_off_days
+  late_off_days: !input late_off_days
+  vacation_sensor: !input vacation_sensor
+  vacation_on: >-
+    {{ vacation_sensor not in [none, ''] and is_state(vacation_sensor, 'on') }}
+  # Days back from today to the evening an off trigger belongs to:
+  # an off time before 12:00 is after midnight, so it is the previous evening.
+  off_time: >-
+    {{ early_off_time if trigger.id == 'OFF_EARLY' else late_off_time }}
+  evening_back: >-
+    {{ 1 if today_at(off_time) < today_at('12:00') else 0 }}
+  evening_day: >-
+    {{ ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+       [(now() - timedelta(days=evening_back | int)).weekday()] }}
+  # Days whose season membership allows this run: on triggers check today,
+  # off times the evening they belong to, sunrise today or last evening.
+  season_days_back: >-
+    {%- if trigger.id in ['OFF_EARLY', 'OFF_LATE'] -%}[{{ evening_back }}]
+    {%- elif trigger.id == 'SUNRISE' -%}[0, 1]
+    {%- else -%}[0]{%- endif -%}
+
 triggers:
-  - platform: time
+  - trigger: time
     at: !input morning_time
     id: MORNING
-  - platform: sun
-    event: sunrise
-    id: SUNRISE
-  - platform: sun
+    enabled: !input enable_morning
+  - trigger: sun
     event: sunset
     id: SUNSET
-  - platform: time
+    enabled: !input enable_sunset
+  - trigger: sun
+    event: sunrise
+    id: SUNRISE
+  - trigger: time
     at: !input early_off_time
     id: OFF_EARLY
-  - platform: time
+  - trigger: time
     at: !input late_off_time
     id: OFF_LATE
 
-condition:
-  - condition: template
-    alias: Christmas season check
-    value_template: >
-      {% set today = now().date() %}
-      {% set christmas_day = today.replace(month=12, day=25) %}
-      {% set first_advent =
-        christmas_day - timedelta(days=(christmas_day.weekday() + 1) % 7 + 21)
-      %}
-      {{ today >= first_advent or (today.month == 1 and today.day <= 6) }}
+conditions:
+  - alias: In season (Monday after Totensonntag to January 6)
+    condition: template
+    value_template: >-
+      {% set ns = namespace(ok=false) %}
+      {% for back in season_days_back %}
+        {% set d = (now() - timedelta(days=back | int)).date() %}
+        {% set nov21 = d.replace(month=11, day=21) %}
+        {% set start = nov21 + timedelta(days=(7 - nov21.weekday()) % 7) %}
+        {% if d >= start or (d.month == 1 and d.day <= 6) %}
+          {% set ns.ok = true %}
+        {% endif %}
+      {% endfor %}
+      {{ ns.ok }}
 
-action:
+actions:
   - choose:
-      # --- Morning lights ---
-      - conditions:
+      - alias: Morning lights on (before sunrise)
+        conditions:
           - condition: trigger
             id: MORNING
-          - condition: template
-            value_template: >
-              {{ enable_morning and now().strftime("%A") in morning_days_list }}
-          - condition: template
-            value_template: >
-              {% set sunrise = state_attr('sun.sun','next_rising') %}
-              {{ sunrise is not none and now() < as_datetime(sunrise) }}
+          - condition: time
+            weekday: !input morning_days
+          - condition: sun
+            before: sunrise
         sequence:
-          - service: light.turn_on
-            target: !input fairylights_morning
+          - action: light.turn_on
+            target: !input morning_lights
 
-      # --- Sunrise: turn off sunset lights ---
-      - conditions:
+      - alias: Evening and night lights on at sunset
+        conditions:
+          - condition: trigger
+            id: SUNSET
+        sequence:
+          - action: light.turn_on
+            target: !input evening_lights
+          - action: light.turn_on
+            target: !input night_lights
+
+      - alias: All lights off at sunrise
+        conditions:
           - condition: trigger
             id: SUNRISE
         sequence:
-          - service: light.turn_off
-            target: !input fairylights_sunset
+          - action: light.turn_off
+            target: !input morning_lights
+          - action: light.turn_off
+            target: !input evening_lights
+          - action: light.turn_off
+            target: !input night_lights
 
-      # --- Sunset lights ---
-      - conditions:
-          - condition: trigger
-            id: SUNSET
-          - condition: template
-            value_template: "{{ enable_sunset }}"
-        sequence:
-          - service: light.turn_on
-            target: !input fairylights_sunset
-
-      # --- Early off day ---
-      - conditions:
+      - alias: Evening lights off at the early off time
+        conditions:
           - condition: trigger
             id: OFF_EARLY
-          - condition: template
-            value_template: >
-              {{ (vacation_sensor is not defined or vacation_sensor.state != 'on') and now().strftime("%A") in early_off_days_list }}
+          - alias: Early off evening, no vacation
+            condition: template
+            value_template: "{{ evening_day in early_off_days and not vacation_on }}"
         sequence:
-          - service: light.turn_off
-            target: !input fairylights_sunset
+          - action: light.turn_off
+            target: !input evening_lights
 
-      # --- Late off day ---
-      - conditions:
+      - alias: Evening lights off at the late off time
+        conditions:
           - condition: trigger
             id: OFF_LATE
-          - condition: template
-            value_template: >
-              {{ now().strftime("%A") in late_off_days_list or (vacation_sensor is defined and vacation_sensor.state == 'on') }}
+          - alias: Late off evening, or vacation
+            condition: template
+            value_template: "{{ evening_day in late_off_days or vacation_on }}"
         sequence:
-          - service: light.turn_off
-            target: !input fairylights_sunset
+          - action: light.turn_off
+            target: !input evening_lights
