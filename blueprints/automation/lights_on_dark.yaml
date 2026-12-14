@@ -2,7 +2,7 @@ blueprint:
   name: Lights On When Dark
   description: |
     # Lights On When Dark
-    **Version: 2026.8.3**
+    **Version: 2026.8.4**
 
     Runs actions when it actually gets dark, measured by an illuminance sensor
     instead of guessed from sun elevation.
@@ -18,7 +18,16 @@ blueprint:
     Sunset acts as a fallback whenever the sensor cannot be trusted - unavailable,
     or silent for longer than "Stale after".
 
+    The sun elevation guard rejects darkness readings while the sun is still
+    high, so a dark cloud front in the afternoon cannot fire the actions hours
+    early. If brightness is already below the threshold when the sun drops past
+    the guard elevation (permanently overcast day), the actions run at that
+    moment instead.
+
     </details>
+
+    **2026.8.4:** Added "Max sun elevation" guard (default 6°) with a dusk
+    catch-up trigger for permanently overcast days.
   domain: automation
   author: NoFutureKid
   source_url: https://github.com/nofuturekid/ha-blueprints/blob/main/blueprints/automation/lights_on_dark.yaml
@@ -54,8 +63,8 @@ blueprint:
       name: Optional parameters
       icon: mdi:star-box-multiple
       description: >
-        Optional parameters to tune the threshold, the dwell time, the presence
-        requirement and the sunset fallback.
+        Optional parameters to tune the threshold, the dwell time, the sun
+        elevation guard, the presence requirement and the sunset fallback.
       collapsed: true
       input:
         illuminance_threshold:
@@ -83,6 +92,23 @@ blueprint:
               unit_of_measurement: "min"
               mode: slider
               step: 1
+
+        max_sun_elevation:
+          name: Max sun elevation
+          description: >
+            Darkness readings only count while the sun is at or below this
+            elevation. Blocks false triggers from dark cloud fronts in the
+            afternoon. If brightness is already below the threshold when the sun
+            drops past this elevation, the actions run at that moment (catch-up
+            for permanently overcast days). Set to 90 to disable the guard.
+          default: 6
+          selector:
+            number:
+              min: -12
+              max: 90
+              unit_of_measurement: "°"
+              mode: slider
+              step: 0.5
 
         presence_entity:
           name: Presence
@@ -140,6 +166,12 @@ triggers:
       minutes: !input dwell_time
     id: dark
 
+  - trigger: numeric_state
+    entity_id: sun.sun
+    attribute: elevation
+    below: !input max_sun_elevation
+    id: dusk
+
   - trigger: sun
     event: sunset
     id: sunset_fallback
@@ -166,10 +198,27 @@ conditions:
       {% endif %}
 
   - condition: or
-    alias: Darkness measured, or sunset while the sensor cannot be trusted
+    alias: >-
+      Darkness measured while the sun is low, dusk reached while already dark,
+      or sunset while the sensor cannot be trusted
     conditions:
-      - condition: trigger
-        id: dark
+      - condition: and
+        alias: Measured darkness, sun already at or below the guard elevation
+        conditions:
+          - condition: trigger
+            id: dark
+          - condition: numeric_state
+            entity_id: sun.sun
+            attribute: elevation
+            below: !input max_sun_elevation
+      - condition: and
+        alias: Sun dropped below the guard while it was already dark
+        conditions:
+          - condition: trigger
+            id: dusk
+          - condition: numeric_state
+            entity_id: !input illuminance_entity
+            below: !input illuminance_threshold
       - condition: and
         conditions:
           - condition: trigger
