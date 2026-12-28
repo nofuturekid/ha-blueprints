@@ -2,10 +2,10 @@ blueprint:
   name: Zone Presence Lights
   description: |
     # Zone Presence Lights
-    **Version: 2026.8.2**
+    **Version: 2026.12.0**
 
-    Turns lights on when someone enters a zone and off, after a delay, when the
-    zone becomes empty.
+    Turns lights off, after a delay, when a zone becomes empty. Entities, areas
+    or labels can be excluded, for example to keep fairylights on.
   domain: automation
   author: NoFutureKid
   source_url: https://github.com/nofuturekid/ha-blueprints/blob/main/blueprints/automation/zone_lights.yaml
@@ -37,7 +37,7 @@ blueprint:
       name: Optional parameters
       icon: mdi:star-box-multiple
       description: >
-        Optional parameters to modify the delay before turning off the lights.
+        Optional parameters to modify the delay and lights which should not be turned off.
       collapsed: true
       input:
         delay:
@@ -51,6 +51,17 @@ blueprint:
               unit_of_measurement: "min"
               mode: slider
               step: 1
+        exclude:
+          name: Exceptions
+          description: >
+            Entities, areas, labels, or devices to leave alone even though the
+            inclusions cover them.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain:
+                  - light
 
 mode: restart
 
@@ -58,6 +69,44 @@ variables:
   zone: !input zone
   delay: !input delay
   include: !input include
+  exclude: !input exclude
+  # Only used when there are exceptions. Lights that are included through an
+  # area, floor, label or device are skipped when hidden, like Home Assistant
+  # does for such targets itself.
+  remaining_lights: >
+    {% macro lights_of(target, skip_hidden) %}
+      {% set ns = namespace(direct=[], indirect=[]) %}
+      {% for key, value in target.items() %}
+        {% for id in ([value] if value is string else value) %}
+          {% if key == 'entity_id' %}
+            {% set ns.direct = ns.direct + [id] %}
+          {% elif key == 'device_id' %}
+            {% set ns.indirect = ns.indirect + device_entities(id) | list %}
+          {% elif key == 'area_id' %}
+            {% set ns.indirect = ns.indirect + area_entities(id) | list %}
+          {% elif key == 'floor_id' %}
+            {% for area in floor_areas(id) %}
+              {% set ns.indirect = ns.indirect + area_entities(area) | list %}
+            {% endfor %}
+          {% elif key == 'label_id' %}
+            {% set ns.indirect = ns.indirect + label_entities(id) | list %}
+            {% for device in label_devices(id) %}
+              {% set ns.indirect = ns.indirect + device_entities(device) | list %}
+            {% endfor %}
+            {% for area in label_areas(id) %}
+              {% set ns.indirect = ns.indirect + area_entities(area) | list %}
+            {% endfor %}
+          {% endif %}
+        {% endfor %}
+      {% endfor %}
+      {% if skip_hidden %}
+        {% set ns.indirect = ns.indirect | reject('is_hidden_entity') | list %}
+      {% endif %}
+      {{ (ns.direct + ns.indirect) | select('match', 'light[.]') | unique | list | to_json }}
+    {% endmacro %}
+    {% set included = lights_of(include, true) | from_json %}
+    {% set excluded = lights_of(exclude or {}, false) | from_json %}
+    {{ included | reject('in', excluded) | list }}
 
 trigger:
   - trigger: numeric_state
@@ -69,4 +118,4 @@ trigger:
 action:
   - action: light.turn_off
     target: >
-      {{ include }}
+      {{ {'entity_id': remaining_lights} if exclude else include }}
